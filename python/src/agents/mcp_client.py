@@ -1,13 +1,13 @@
 """
 MCP Client for Agents
 
-This lightweight client allows PydanticAI agents to call MCP tools via HTTP.
-Agents use this client to access all data operations through the MCP protocol
-instead of direct database access or service imports.
+This lightweight client allows PydanticAI agents to call knowledge base
+operations via the server's HTTP API endpoints.
 """
 
 import json
 import logging
+import os
 from typing import Any
 
 import httpx
@@ -16,35 +16,28 @@ logger = logging.getLogger(__name__)
 
 
 class MCPClient:
-    """Client for calling MCP tools via HTTP."""
+    """Client for calling knowledge base operations via server HTTP API."""
 
-    def __init__(self, mcp_url: str = None):
+    def __init__(self, server_url: str = None):
         """
-        Initialize MCP client.
+        Initialize client for server API calls.
 
         Args:
-            mcp_url: MCP server URL (defaults to service discovery)
+            server_url: Server URL (defaults to service discovery)
         """
-        if mcp_url:
-            self.mcp_url = mcp_url
+        if server_url:
+            self.server_url = server_url
         else:
-            # Use service discovery to find MCP server
-            try:
-                from ..server.config.service_discovery import get_mcp_url
+            # Get server URL from environment
+            server_port = os.getenv("ARCHON_SERVER_PORT", "8181")
+            # In Docker, use container name; locally use localhost
+            if os.getenv("SERVICE_DISCOVERY_MODE") == "docker_compose":
+                self.server_url = f"http://archon-server:{server_port}"
+            else:
+                self.server_url = f"http://localhost:{server_port}"
 
-                self.mcp_url = get_mcp_url()
-            except ImportError:
-                # Fallback for when running in agents container
-                import os
-
-                mcp_port = os.getenv("ARCHON_MCP_PORT", "8051")
-                if os.getenv("DOCKER_CONTAINER"):
-                    self.mcp_url = f"http://archon-mcp:{mcp_port}"
-                else:
-                    self.mcp_url = f"http://localhost:{mcp_port}"
-
-        self.client = httpx.AsyncClient(timeout=30.0)
-        logger.info(f"MCP Client initialized with URL: {self.mcp_url}")
+        self.client = httpx.AsyncClient(timeout=60.0)
+        logger.info(f"MCP Client initialized with server URL: {self.server_url}")
 
     async def __aenter__(self):
         """Async context manager entry."""
@@ -58,83 +51,60 @@ class MCPClient:
         """Close the HTTP client."""
         await self.client.aclose()
 
-    async def call_tool(self, tool_name: str, **kwargs) -> dict[str, Any]:
-        """
-        Call an MCP tool via HTTP.
-
-        Args:
-            tool_name: Name of the MCP tool to call
-            **kwargs: Tool arguments
-
-        Returns:
-            Dict with the tool response
-        """
+    async def perform_rag_query(self, query: str, source: str = None, match_count: int = 5) -> str:
+        """Perform a RAG query through the server API."""
         try:
-            # MCP tools are called via JSON-RPC protocol
-            request_data = {"jsonrpc": "2.0", "method": tool_name, "params": kwargs, "id": 1}
-
-            # Make HTTP request to MCP server
             response = await self.client.post(
-                f"{self.mcp_url}/rpc",
-                json=request_data,
+                f"{self.server_url}/api/rag/query",
+                json={"query": query, "source": source, "match_count": match_count},
                 headers={"Content-Type": "application/json"},
             )
-
             response.raise_for_status()
             result = response.json()
-
-            if "error" in result:
-                error = result["error"]
-                raise Exception(f"MCP tool error: {error.get('message', 'Unknown error')}")
-
-            return result.get("result", {})
-
+            return json.dumps(result)
         except httpx.HTTPError as e:
-            logger.error(f"HTTP error calling MCP tool {tool_name}: {e}")
-            raise Exception(f"Failed to call MCP tool: {str(e)}")
+            logger.error(f"HTTP error performing RAG query: {e}")
+            return json.dumps({"success": False, "error": f"Failed to perform RAG query: {str(e)}"})
         except Exception as e:
-            logger.error(f"Error calling MCP tool {tool_name}: {e}")
-            raise
-
-    # Convenience methods for common MCP tools
-
-    async def perform_rag_query(self, query: str, source: str = None, match_count: int = 5) -> str:
-        """Perform a RAG query through MCP."""
-        result = await self.call_tool(
-            "perform_rag_query", query=query, source=source, match_count=match_count
-        )
-        return json.dumps(result) if isinstance(result, dict) else str(result)
+            logger.error(f"Error performing RAG query: {e}")
+            return json.dumps({"success": False, "error": str(e)})
 
     async def get_available_sources(self) -> str:
-        """Get available sources through MCP."""
-        result = await self.call_tool("get_available_sources")
-        return json.dumps(result) if isinstance(result, dict) else str(result)
+        """Get available sources through the server API."""
+        try:
+            response = await self.client.get(
+                f"{self.server_url}/api/rag/sources",
+                headers={"Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            result = response.json()
+            return json.dumps(result)
+        except httpx.HTTPError as e:
+            logger.error(f"HTTP error getting sources: {e}")
+            return json.dumps({"success": False, "error": f"Failed to get sources: {str(e)}"})
+        except Exception as e:
+            logger.error(f"Error getting sources: {e}")
+            return json.dumps({"success": False, "error": str(e)})
 
     async def search_code_examples(
         self, query: str, source_id: str = None, match_count: int = 5
     ) -> str:
-        """Search code examples through MCP."""
-        result = await self.call_tool(
-            "search_code_examples", query=query, source_id=source_id, match_count=match_count
-        )
-        return json.dumps(result) if isinstance(result, dict) else str(result)
-
-    async def manage_project(self, action: str, **kwargs) -> str:
-        """Manage projects through MCP."""
-        result = await self.call_tool("manage_project", action=action, **kwargs)
-        return json.dumps(result) if isinstance(result, dict) else str(result)
-
-    async def manage_document(self, action: str, project_id: str, **kwargs) -> str:
-        """Manage documents through MCP."""
-        result = await self.call_tool(
-            "manage_document", action=action, project_id=project_id, **kwargs
-        )
-        return json.dumps(result) if isinstance(result, dict) else str(result)
-
-    async def manage_task(self, action: str, project_id: str, **kwargs) -> str:
-        """Manage tasks through MCP."""
-        result = await self.call_tool("manage_task", action=action, project_id=project_id, **kwargs)
-        return json.dumps(result) if isinstance(result, dict) else str(result)
+        """Search code examples through the server API."""
+        try:
+            response = await self.client.post(
+                f"{self.server_url}/api/rag/code-examples",
+                json={"query": query, "source": source_id, "match_count": match_count},
+                headers={"Content-Type": "application/json"},
+            )
+            response.raise_for_status()
+            result = response.json()
+            return json.dumps(result)
+        except httpx.HTTPError as e:
+            logger.error(f"HTTP error searching code examples: {e}")
+            return json.dumps({"success": False, "error": f"Failed to search code examples: {str(e)}"})
+        except Exception as e:
+            logger.error(f"Error searching code examples: {e}")
+            return json.dumps({"success": False, "error": str(e)})
 
 
 # Global MCP client instance (created on first use)

@@ -58,24 +58,23 @@ export const ArchonChatPanel: React.FC<ArchonChatPanelProps> = props => {
           setSessionId(session_id);
           sessionIdRef.current = session_id;
           
-          // Load initial chat history
-          try {
-            const history = await agentChatService.getChatHistory(session_id);
-            console.log(`[CHAT PANEL] Loaded chat history:`, history);
-            setMessages(history || []);
-          } catch (error) {
-            console.error('Failed to load chat history:', error);
-            // Initialize with empty messages if history can't be loaded
-            setMessages([]);
-          }
-          
-          // Start polling for new messages (will fail gracefully if backend is down)
+          // Initialize with empty messages - polling will fetch them
+          setMessages([]);
+
+          // Start polling for messages (handles both initial load and updates)
           try {
             await agentChatService.streamMessages(
               session_id,
               (message: ChatMessage) => {
-                setMessages(prev => [...prev, message]);
-                setConnectionError(null); // Clear any previous errors on successful message
+                // Use functional update with deduplication
+                setMessages(prev => {
+                  // Check if message already exists
+                  if (prev.some(m => m.id === message.id)) {
+                    return prev;
+                  }
+                  return [...prev, message];
+                });
+                setConnectionError(null);
                 setConnectionStatus('online');
               },
               (error: Error) => {
@@ -206,12 +205,15 @@ export const ArchonChatPanel: React.FC<ArchonChatPanelProps> = props => {
     }
   };
   /**
-   * Format timestamp for display in messages
+   * Format timestamp for display in messages (uses local timezone)
    */
-  const formatTime = (date: Date) => {
-    return date.toLocaleTimeString([], {
+  const formatTime = (date: Date | string) => {
+    const dateObj = typeof date === 'string' ? new Date(date) : date;
+    return dateObj.toLocaleTimeString('en-US', {
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      hour12: true,
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, // Use browser's timezone
     });
   };
   /**

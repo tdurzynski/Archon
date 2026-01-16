@@ -214,8 +214,14 @@ class BaseAgent(ABC, Generic[DepsT, OutputT]):
                 timeout=120.0,  # 2 minute timeout for agent operations
             )
             self.logger.info(f"Agent {self.name} completed successfully")
-            # PydanticAI returns a RunResult with data attribute
-            return result.data
+            # PydanticAI returns a RunResult - try different attribute names for compatibility
+            if hasattr(result, 'data'):
+                return result.data
+            elif hasattr(result, 'output'):
+                return result.output
+            else:
+                # Fallback: return the result itself or its string representation
+                return str(result)
         except asyncio.TimeoutError:
             self.logger.error(f"Agent {self.name} timed out after 120 seconds")
             raise Exception(f"Agent {self.name} operation timed out - taking too long to respond")

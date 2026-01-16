@@ -300,7 +300,7 @@ class RAGService:
                     try:
                         formatted_result = {
                             "id": result.get("id", f"result_{i}"),
-                            "content": result.get("content", "")[:1000],  # Limit content
+                            "content": result.get("content", ""),  # Keep full content for accurate search
                             "metadata": result.get("metadata", {}),
                             "similarity_score": result.get("similarity", 0.0),
                         }

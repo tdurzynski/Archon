@@ -54,11 +54,16 @@ class HybridSearchStrategy:
                 filter_json = filter_metadata or {}
                 source_filter = filter_json.pop("source", None) if "source" in filter_json else None
 
-                # Call the hybrid search PostgreSQL function
+                # Detect embedding dimension for multi-dimensional search
+                embedding_dimension = len(query_embedding)
+                logger.info(f"Hybrid search using embedding dimension: {embedding_dimension}")
+
+                # Call the multi-dimensional hybrid search PostgreSQL function
                 response = self.supabase_client.rpc(
-                    "hybrid_search_archon_crawled_pages",
+                    "hybrid_search_archon_crawled_pages_multi",
                     {
                         "query_embedding": query_embedding,
+                        "embedding_dimension": embedding_dimension,
                         "query_text": query,
                         "match_count": match_count,
                         "filter": filter_json,

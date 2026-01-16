@@ -1,6 +1,6 @@
-import { AlertCircle, WifiOff } from "lucide-react";
+import { AlertCircle, WifiOff, X } from "lucide-react";
 import type React from "react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useToast } from "../../features/shared/hooks/useToast";
 import { cn } from "../../lib/utils";
@@ -11,6 +11,7 @@ import { isLmConfigured } from "../../utils/onboarding";
 import { BackendStartupError } from "../BackendStartupError";
 import { useBackendHealth } from "./hooks/useBackendHealth";
 import { Navigation } from "./Navigation";
+import { ArchonChatPanel } from "../agent-chat/ArchonChatPanel";
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -65,6 +66,7 @@ export function MainLayout({ children, className }: MainLayoutProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
+  const [isChatOpen, setIsChatOpen] = useState(false);
 
   // Backend health monitoring with TanStack Query
   const {
@@ -143,27 +145,43 @@ export function MainLayout({ children, className }: MainLayoutProps) {
         <BackendStatus isHealthLoading={isHealthLoading} isBackendError={isBackendError} healthData={healthData} />
       </div>
 
-      {/* Main Content Area - matches old layout exactly */}
-      <div className="relative flex-1 pl-[100px]">
+      {/* Main Content Area - adjusts when chat panel is open */}
+      <div className={cn("relative flex-1 pl-[100px] transition-all duration-300", isChatOpen && "pr-[420px]")}>
         <div className="container mx-auto px-8 relative">
           <div className="min-h-screen pt-8 pb-16">{children}</div>
         </div>
       </div>
 
-      {/* TEMPORARY: Floating Chat Button (disabled) - from old layout */}
-      <div className="fixed bottom-6 right-6 z-50 group">
+      {/* Agent Chat Panel - slides in from right */}
+      {isChatOpen && (
+        <div className="fixed top-0 right-0 h-full z-40 shadow-2xl">
+          <ArchonChatPanel />
+          {/* Close button */}
+          <button
+            type="button"
+            onClick={() => setIsChatOpen(false)}
+            className="absolute top-4 left-[-40px] w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-md bg-gradient-to-b from-white/80 to-white/60 dark:from-white/10 dark:to-black/30 border border-blue-200 dark:border-blue-500/30 shadow-lg hover:shadow-[0_0_15px_rgba(59,130,246,0.5)] transition-all duration-200"
+            aria-label="Close chat"
+          >
+            <X className="w-4 h-4 text-gray-600 dark:text-gray-300" />
+          </button>
+        </div>
+      )}
+
+      {/* Floating Chat Button */}
+      <div className={cn("fixed bottom-6 right-6 z-50 group transition-opacity duration-300", isChatOpen && "opacity-0 pointer-events-none")}>
         <button
           type="button"
-          disabled
-          className="w-14 h-14 rounded-full flex items-center justify-center backdrop-blur-md bg-gradient-to-b from-gray-100/80 to-gray-50/60 dark:from-gray-700/30 dark:to-gray-800/30 shadow-[0_0_10px_rgba(156,163,175,0.3)] dark:shadow-[0_0_10px_rgba(156,163,175,0.3)] cursor-not-allowed opacity-60 overflow-hidden border border-gray-300 dark:border-gray-600"
-          aria-label="Knowledge Assistant - Coming Soon"
+          onClick={() => setIsChatOpen(true)}
+          className="w-14 h-14 rounded-full flex items-center justify-center backdrop-blur-md bg-gradient-to-b from-blue-100/80 to-blue-50/60 dark:from-blue-500/20 dark:to-blue-600/10 shadow-[0_0_15px_rgba(59,130,246,0.4)] dark:shadow-[0_0_20px_rgba(59,130,246,0.6)] hover:shadow-[0_0_25px_rgba(59,130,246,0.6)] dark:hover:shadow-[0_0_30px_rgba(59,130,246,0.8)] transition-all duration-300 overflow-hidden border border-blue-300 dark:border-blue-500/50 hover:scale-105"
+          aria-label="Open Knowledge Assistant"
         >
-          <img src="/logo-neon.png" alt="Archon" className="w-7 h-7 grayscale opacity-50" />
+          <img src="/logo-neon.png" alt="Archon" className="w-7 h-7" />
         </button>
         {/* Tooltip */}
         <div className="absolute bottom-full right-0 mb-2 px-3 py-2 bg-gray-800 dark:bg-gray-900 text-white text-sm rounded-lg shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none whitespace-nowrap">
-          <div className="font-medium">Coming Soon</div>
-          <div className="text-xs text-gray-300">Knowledge Assistant is under development</div>
+          <div className="font-medium">Knowledge Assistant</div>
+          <div className="text-xs text-gray-300">Chat with your knowledge base</div>
           <div className="absolute bottom-0 right-6 transform translate-y-1/2 rotate-45 w-2 h-2 bg-gray-800 dark:bg-gray-900"></div>
         </div>
       </div>

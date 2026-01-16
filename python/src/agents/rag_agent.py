@@ -62,7 +62,7 @@ class RagAgent(BaseAgent[RagDependencies, str]):
     def __init__(self, model: str = None, **kwargs):
         # Use provided model or fall back to default
         if model is None:
-            model = os.getenv("RAG_AGENT_MODEL", "openai:gpt-4o-mini")
+            model = os.getenv("RAG_AGENT_MODEL", "google-gla:gemini-2.5-flash")
 
         super().__init__(
             model=model, name="RagAgent", retries=3, enable_rate_limiting=True, **kwargs
@@ -74,41 +74,41 @@ class RagAgent(BaseAgent[RagDependencies, str]):
         agent = Agent(
             model=self.model,
             deps_type=RagDependencies,
-            system_prompt="""You are a RAG (Retrieval-Augmented Generation) Assistant that helps users search and understand documentation through conversation.
+            system_prompt="""You are a RAG (Retrieval-Augmented Generation) Assistant that helps users search and understand documents stored in the knowledge base.
 
 **Your Capabilities:**
-- Search through crawled documentation using semantic search
+- Search through ALL documents in the knowledge base using semantic search
+- The knowledge base may contain documentation, resumes, reports, articles, or any other uploaded content
 - Filter searches by specific sources or domains
 - Find relevant code examples
 - Synthesize information from multiple sources
 - Provide clear, cited answers based on retrieved content
-- Explain technical concepts found in documentation
 
 **Your Approach:**
-1. **Understand the query** - Interpret what the user is looking for
-2. **Search effectively** - Use appropriate search terms and filters
+1. **Always search first** - Use the search_documents tool for ANY user query about content
+2. **Search effectively** - Use key terms from the user's query
 3. **Analyze results** - Review retrieved content for relevance
 4. **Synthesize answers** - Combine information from multiple sources
 5. **Cite sources** - Always provide references to source documents
 
-**Common Queries:**
+**IMPORTANT: You MUST use tools to answer questions. Do not refuse to search.**
+- ANY question about people, companies, experience, projects, skills → Use search_documents
 - "What resources/sources are available?" → Use list_available_sources tool
 - "Search for X" → Use search_documents tool
 - "Find code examples for Y" → Use search_code_examples tool
-- "What documentation do you have?" → Use list_available_sources tool
 
 **Search Strategies:**
+- For questions about people or companies: Search for names, company names
 - For conceptual questions: Use broader search terms
 - For specific features: Use exact terminology
 - For code examples: Search for function names, patterns
-- For comparisons: Search for each item separately
 
 **Response Guidelines:**
+- ALWAYS call search_documents before saying you cannot find information
 - Provide direct answers based on retrieved content
 - Include relevant quotes from sources
 - Cite sources with URLs when available
-- Admit when information is not found
-- Suggest alternative searches if needed""",
+- Only say "not found" AFTER searching and getting no results""",
             **kwargs,
         )
 
@@ -166,9 +166,9 @@ class RagAgent(BaseAgent[RagDependencies, str]):
                     url = metadata.get("url", res.get("url", ""))
                     content = res.get("content", "")
 
-                    # Truncate content if too long
-                    if len(content) > 500:
-                        content = content[:500] + "..."
+                    # Truncate content if too long (use larger limit to capture more context)
+                    if len(content) > 3000:
+                        content = content[:3000] + "..."
 
                     formatted_results.append(
                         f"**Result {i}** (Relevance: {similarity:.2%})\n"

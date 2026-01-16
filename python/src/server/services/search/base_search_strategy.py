@@ -14,7 +14,8 @@ from ...config.logfire_config import get_logger, safe_span
 logger = get_logger(__name__)
 
 # Fixed similarity threshold for vector results
-SIMILARITY_THRESHOLD = 0.05
+# Lower threshold allows more results through (semantic search can be fuzzy)
+SIMILARITY_THRESHOLD = 0.01
 
 
 class BaseSearchStrategy:
@@ -47,8 +48,19 @@ class BaseSearchStrategy:
         """
         with safe_span("base_vector_search", table=table_rpc, match_count=match_count) as span:
             try:
-                # Build RPC parameters
-                rpc_params = {"query_embedding": query_embedding, "match_count": match_count}
+                # Detect embedding dimension and use multi-dimensional search
+                embedding_dimension = len(query_embedding)
+                logger.info(f"Using embedding dimension: {embedding_dimension}")
+
+                # Use multi-dimensional RPC function for dynamic dimension support
+                multi_rpc = f"{table_rpc}_multi"
+
+                # Build RPC parameters for multi-dimensional search
+                rpc_params = {
+                    "query_embedding": query_embedding,
+                    "embedding_dimension": embedding_dimension,
+                    "match_count": match_count,
+                }
 
                 # Add filter parameters
                 if filter_metadata:
@@ -60,8 +72,8 @@ class BaseSearchStrategy:
                 else:
                     rpc_params["filter"] = {}
 
-                # Execute search
-                response = self.supabase_client.rpc(table_rpc, rpc_params).execute()
+                # Execute search with multi-dimensional function
+                response = self.supabase_client.rpc(multi_rpc, rpc_params).execute()
 
                 # Filter by similarity threshold
                 filtered_results = []

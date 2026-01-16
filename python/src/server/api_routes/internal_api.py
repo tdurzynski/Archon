@@ -85,7 +85,7 @@ async def get_agent_credentials(request: Request) -> dict[str, Any]:
                 "DOCUMENT_AGENT_MODEL", default="openai:gpt-4o"
             ),
             "RAG_AGENT_MODEL": await credential_service.get_credential(
-                "RAG_AGENT_MODEL", default="openai:gpt-4o-mini"
+                "RAG_AGENT_MODEL", default="google-gla:gemini-2.5-flash"
             ),
             "TASK_AGENT_MODEL": await credential_service.get_credential(
                 "TASK_AGENT_MODEL", default="openai:gpt-4o"

@@ -9,7 +9,7 @@ export interface ChatMessage {
   id: string;
   content: string;
   sender: 'user' | 'agent';
-  timestamp: Date;
+  timestamp: Date | string;
   agent_type?: string;
 }
 
@@ -135,9 +135,14 @@ class AgentChatService {
   /**
    * Send a message to an existing chat session
    */
-  async sendMessage(sessionId: string, request: ChatRequest): Promise<ChatMessage> {
+  async sendMessage(sessionId: string, message: string, context?: Record<string, unknown>): Promise<ChatMessage> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/agent-chat/sessions/${sessionId}/send`, {
+      const request: ChatRequest = {
+        message,
+        context,
+      };
+
+      const response = await fetch(`${this.baseUrl}/api/agent-chat/sessions/${sessionId}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -149,11 +154,47 @@ class AgentChatService {
         throw new Error(`Failed to send message: ${response.statusText}`);
       }
 
-      const message = await response.json();
-      return message;
+      const result = await response.json();
+      return result;
     } catch (error) {
       console.error('Failed to send message:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Manually reconnect to a chat session
+   */
+  async manualReconnect(sessionId: string): Promise<boolean> {
+    try {
+      // First check if server is available
+      const status = await this.checkServerStatus();
+      if (status === 'offline') {
+        return false;
+      }
+
+      // Validate the session still exists
+      const isValid = await this.validateSession(sessionId);
+      if (!isValid) {
+        return false;
+      }
+
+      // Restart message streaming
+      const messageHandler = this.messageHandlers.get(sessionId);
+      const errorHandler = this.errorHandlers.get(sessionId);
+
+      if (messageHandler) {
+        // Stop existing polling first
+        this.stopStreaming(sessionId);
+
+        // Restart with existing handlers
+        await this.streamMessages(sessionId, messageHandler, errorHandler);
+      }
+
+      return true;
+    } catch (error) {
+      console.error('Manual reconnect failed:', error);
+      return false;
     }
   }
 
@@ -171,12 +212,12 @@ class AgentChatService {
       this.errorHandlers.set(sessionId, onError);
     }
 
-    // Start polling for new messages
-    let lastMessageId: string | null = null;
-    
+    // Track seen message IDs to avoid duplicates
+    const seenMessageIds = new Set<string>();
+
     const pollInterval = setInterval(async () => {
       try {
-        const response = await fetch(`${this.baseUrl}/api/agent-chat/sessions/${sessionId}/messages${lastMessageId ? `?after=${lastMessageId}` : ''}`, {
+        const response = await fetch(`${this.baseUrl}/api/agent-chat/sessions/${sessionId}/messages`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
@@ -199,13 +240,15 @@ class AgentChatService {
         }
 
         const messages: ChatMessage[] = await response.json();
-        
-        // Process new messages
+
+        // Process only NEW messages (not seen before)
         for (const message of messages) {
-          lastMessageId = message.id;
-          const handler = this.messageHandlers.get(sessionId);
-          if (handler) {
-            handler(message);
+          if (!seenMessageIds.has(message.id)) {
+            seenMessageIds.add(message.id);
+            const handler = this.messageHandlers.get(sessionId);
+            if (handler) {
+              handler(message);
+            }
           }
         }
       } catch (error) {
@@ -282,7 +325,7 @@ class AgentChatService {
    * Get server status
    */
   async getServerStatus(): Promise<'online' | 'offline' | 'unknown'> {
-    const serverHealthy = await serverHealthService.isHealthy();
+    const serverHealthy = await serverHealthService.checkHealth();
     if (!serverHealthy) {
       this.serverStatus = 'offline';
       return 'offline';
